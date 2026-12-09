@@ -403,8 +403,8 @@
       state.tx.filter((t) => !t.del && t.ts >= a && t.ts <= b).sort((p, q) => p.ts - q.ts).forEach((t) => {
         const ser = Core.tsToSerial(t.ts);
         const q = t.qty || 1;
-        if (t.type === 'exp') rows.push([t.legacy ? '' : wIdx[t.wallet], catName[t.cat], t.amount, [t.note, t.memo].filter(Boolean).join(' | '), t.unit != null && !isNaN(t.unit) ? t.unit : round2(t.amount / q), q, ser]);
-        else if (t.type === 'income' || t.type === 'adj') rows.push([wIdx[t.wallet], '', -t.amount, [t.note, t.memo].filter(Boolean).join(' | '), -t.amount, 1, ser]);
+        if (t.type === 'exp') rows.push([t.legacy ? '' : wIdx[t.wallet], catName[t.cat], t.amount, [t.shop || t.note, t.memo].filter(Boolean).join(' | '), t.unit != null && !isNaN(t.unit) ? t.unit : round2(t.amount / q), q, ser]);
+        else if (t.type === 'income' || t.type === 'adj') rows.push([wIdx[t.wallet], '', -t.amount, [t.shop || t.note, t.memo].filter(Boolean).join(' | '), -t.amount, 1, ser]);
         else if (t.type === 'transfer') { rows.push([wIdx[t.wallet], t.cat ? catName[t.cat] : '', round2(t.amount + (t.fee || 0)), t.note || '', round2(t.amount + (t.fee || 0)), 1, ser]); rows.push([wIdx[t.to], t.cat ? catName[t.cat] : '', -t.amount, '', -t.amount, 1, ser]); }
       });
       const ws = XLSX.utils.aoa_to_sheet(rows);

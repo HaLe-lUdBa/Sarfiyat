@@ -31,7 +31,7 @@ const DB = (() => {
 let S = null; // الحالة
 let ui = { tab: 'home', month: null, addType: 'exp', wallet: null, toWallet: null, cat: null, logMonth: null, showOld: false, logFilter: '' };
 
-const defaultSettings = () => ({ monthStart: 27, theme: 'auto', hideBefore: 0, dropbox: { key: '', folder: '/الصرفيات', token: null, refresh: null, exp: 0, dirty: false, last: 0 } });
+const defaultSettings = () => ({ monthStart: 27, theme: 'auto', glass: 'none', bg: { type: 'none' }, hidden: {}, starts: {}, hideBefore: 0, dropbox: { key: '', folder: '/الصرفيات', token: null, refresh: null, exp: 0, dirty: false, last: 0 } });
 
 async function load() {
   try { await DB.open(); } catch (e) { DB.broken = true; }
@@ -78,7 +78,7 @@ async function dedupeCategories() {
 }
 const wById = (id) => S.wallets.find((w) => w.id === id);
 const cById = (id) => S.categories.find((c) => c.id === id);
-const APP_VERSION = '8';
+const APP_VERSION = '9';
 const catColor = (id) => { const c = S.categories.find((x) => x.id === id); return c && c.color ? c.color : null; };
 const walletIcon = (w, cls) => w && w.logo ? `<img class="wlogo ${cls || ''}" src="${w.logo}" alt="">` : `<div class="wlogo ${cls || ''}" style="background:${esc(w ? w.color || '#1f5fa8' : '#888')}">${esc(w ? w.name.slice(0, 1) : '؟')}</div>`;
 function toast(msg, bad) { const t = $('#toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), bad ? 6000 : 2600); }
@@ -93,7 +93,54 @@ function closeModal() { $('#modal').hidden = true; $('#modal').innerHTML = ''; }
 const tsToInput = (ts) => { const p = Core.parts(ts); return `${p.y}-${p2(p.m)}-${p2(p.d)}T${p2(p.h)}:${p2(p.mi)}`; };
 const inputToTs = (v) => { const m = v.match(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+)/); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : Core.nowLocalTs(); };
 const parseNum = (s) => { const n = parseFloat(String(s).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,،]/g, '').replace('٫', '.')); return isNaN(n) ? 0 : n; };
-function applyTheme() { const t = S.settings.theme; if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t); }
+
+/* ---------------- البطاقات القابلة للانكماش ---------------- */
+ui.coll = (() => { try { return JSON.parse(localStorage.getItem('sarf_coll') || '{}'); } catch (e) { return {}; } })();
+const hid = (id) => !!((S.settings.hidden || {})[id]);
+function card(id, title, body, cls, style) {
+  if (hid(id)) return '';
+  return `<div class="card ${cls || ''} ${title && ui.coll[id] ? 'collapsed' : ''}" data-cid="${id}" ${style ? `style="${style}"` : ''}>${title ? `<div class="ct" data-act="toggleCard" data-id="${esc(id)}">${title}</div>` : ''}<div class="cbody">${body}</div></div>`;
+}
+const VIS = [
+  ['الشاشة الرئيسية', [['t-home', 'شاشة الرئيسية'], ['h-sum', 'ملخص الشهر'], ['h-bars', 'مخطط الأشهر'], ['h-dist', 'توزيع التصنيفات'], ['h-year', 'جداول السنوات']]],
+  ['السجل', [['t-log', 'شاشة السجل'], ['l-filter', 'الفلاتر'], ['l-sum', 'ملخص العمليات']]],
+  ['المحافظ', [['t-wallets', 'شاشة المحافظ'], ['w-bal', 'الأرصدة الحالية'], ['w-rec', 'المطابقة مع البنك'], ['w-tbl', 'جدول بداية ونهاية الشهر']]],
+  ['الإعدادات', [['s-month', 'الأشهر وبداية الاحتساب'], ['s-salary', 'الراتب الشهري'], ['s-wallets', 'المحافظ'], ['s-cats', 'التصنيفات'], ['s-excel', 'Excel'], ['s-dropbox', 'Dropbox'], ['s-backup', 'نسخة احتياطية'], ['s-theme', 'الثيمات والخلفية']]],
+];
+const GLASS = [['ocean', 'محيط', 210], ['mint', 'نعناع', 160], ['sunset', 'غروب', 18], ['rose', 'ورد', 335], ['violet', 'بنفسج', 268], ['amber', 'عنبر', 40], ['graphite', 'جرافيت', 215], ['teal', 'فيروز', 185], ['lime', 'ليمون', 88], ['crimson', 'ياقوت', 355]];
+const BGS = [['none', 'بدون'], ['a1', 'أضواء'], ['a2', 'أورورا'], ['a3', 'شفق'], ['rain', 'مطر']];
+const PAL = ['#1f5fa8', '#3b82d6', '#0ea5a4', '#16a34a', '#84cc16', '#eab308', '#f97316', '#ef4444', '#db2777', '#9333ea', '#6366f1', '#64748b', '#78350f', '#111827'];
+let bgKey = '', bgMem = null, bgUrl = null;
+const effScheme = () => { const t = S.settings.theme; return t === 'dark' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'; };
+function applyTheme() {
+  const t = S.settings.theme; const root = document.documentElement;
+  if (t === 'auto') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', t);
+  root.dataset.scheme = effScheme();
+  const g = S.settings.glass; if (g && g !== 'none') root.dataset.glass = g; else root.removeAttribute('data-glass');
+  const gm = GLASS.find((x) => x[0] === g); root.style.setProperty('--gh', gm ? gm[2] : 215);
+  applyBg(); renderTop();
+}
+if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S) applyTheme(); });
+function renderTop() { const b = $('#themeBtn'); if (b && S) b.textContent = { auto: '🌓', light: '☀️', dark: '🌙' }[S.settings.theme] || '🌓'; const g = $('#gearBtn'); if (g) g.classList.toggle('on', ui.tab === 'settings'); }
+async function applyBg() {
+  const el = $('#bg'); if (!el || !S) return; const b = S.settings.bg || { type: 'none' }; let ty = b.type; const glass = S.settings.glass && S.settings.glass !== 'none';
+  if (ty === 'none' && glass) ty = 'a1';
+  const key = ty + '|' + (b.color || '') + '|' + (b.v || ''); if (key === bgKey) return; bgKey = key;
+  el.innerHTML = ''; el.style.background = ''; el.className = 'bg-' + ty;
+  if (bgUrl) { URL.revokeObjectURL(bgUrl); bgUrl = null; }
+  if (ty === 'none') return;
+  if (ty === 'color') { el.style.background = b.color || '#0e1420'; return; }
+  if (ty === 'a1') { el.innerHTML = Array.from({ length: 10 }, (_, i) => { const r = (n, m) => (((i + 1) * n * 7919) % m); return `<i style="--x:${r(13, 100)}%;--y:${r(29, 100)}%;--s:${90 + r(37, 160)}px;--o:${(r(53, 90)) - 20};--d:${9 + r(11, 12)}s;--dx:${20 + r(7, 50)}px;--dy:${20 + r(5, 60)}px"></i>`; }).join(''); return; }
+  if (ty === 'a2') { el.innerHTML = [0, 70, -60].map((o, i) => `<i style="background:hsl(calc(var(--gh,215) + ${o}) 90% 60%);left:${[-10, 40, 10][i]}%;top:${[-10, 20, 55][i]}%;--d:${16 + i * 5}s"></i>`).join(''); return; }
+  if (ty === 'a3') return;
+  const mk = (kind, src) => { el.innerHTML = kind === 'video' ? `<video autoplay muted loop playsinline preload="auto" src="${src}"></video>` : `<img src="${src}" alt="">`; const v = el.firstChild; if (kind === 'video') { v.muted = true; v.play && v.play().catch(() => {}); v.onerror = () => { el.innerHTML = ''; el.className = 'bg-a1'; bgKey = ''; }; } };
+  if (ty === 'rain') return mk('video', 'bg-rain.mp4');
+  if (ty === 'file') {
+    let rec = bgMem; if (!rec) { try { rec = await DB.get('bgfile'); } catch (e) { rec = null; } }
+    if (!rec || !rec.blob) { S.settings.bg = { type: 'a1' }; bgKey = ''; return applyBg(); }
+    el.className = 'bg-file'; bgUrl = URL.createObjectURL(rec.blob); mk(rec.type, bgUrl);
+  }
+}
 
 /* ---------------- التنقل ---------------- */
 ui.open = { h: {}, w: {} };
@@ -101,11 +148,14 @@ const isOpen = (sc, y, i) => (ui.open[sc][y] !== undefined ? ui.open[sc][y] : i 
 document.addEventListener('toggle', (e) => { const d = e.target; if (d.tagName === 'DETAILS' && d.dataset.yr) ui.open[d.dataset.sc][d.dataset.yr] = d.open; }, true);
 function go(tab) { if (tab !== 'add') { ui.prefill = null; ui.sms = null; ui.smsHash = null; } ui.tab = tab; render(); window.scrollTo(0, 0); }
 function render() {
-  Core.starts = S.settings.starts = S.settings.starts || {};
+  Core.starts = S.settings.starts = S.settings.starts || {}; S.settings.hidden = S.settings.hidden || {};
+  ['home', 'log', 'wallets'].forEach((t) => { const b = document.querySelector(`#tabs [data-tab=${t}]`); if (b) b.hidden = hid('t-' + t); });
+  if (ui.tab !== 'settings' && ui.tab !== 'add' && hid('t-' + ui.tab)) ui.tab = ['home', 'log', 'wallets'].find((t) => !hid('t-' + t)) || 'add';
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === ui.tab));
+  document.body.classList.toggle('addtab', ui.tab === 'add');
   const v = $('#view');
   v.innerHTML = ({ home: vHome, add: vAdd, log: vLog, wallets: vWallets, settings: vSettings })[ui.tab]();
-  renderSync();
+  renderSync(); renderTop();
 }
 document.addEventListener('click', (e) => {
   const tb = e.target.closest('#tabs button'); if (tb) return go(tb.dataset.tab);
@@ -124,8 +174,8 @@ function chartsHtml(key, m) {
   const ents = Object.entries(m.byCat).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]); const tot = ents.reduce((s2, [, v]) => s2 + v, 0) || 1; const mxc = ents.length ? ents[0][1] : 1;
   const rows = ents.slice(0, 10).map(([id, v]) => { const c = cById(id) || {}; const col = c.color || (c.kind === 'saving' ? 'var(--sav)' : 'var(--acc)'); return `<div class="dr"><div class="dn">${esc(c.name || '؟')}</div><div class="db"><i style="width:${(v / mxc) * 100}%;background:${col}"></i></div><div class="dv">${fmt(v)} <span class="mut">${Math.round((v / tot) * 100)}%</span></div></div>`; }).join('');
   const rest = ents.slice(10).reduce((s2, [, v]) => s2 + v, 0);
-  return `<div class="card"><h3 style="margin-top:0">المصروف خلال الأشهر <span class="mut">(الأحمر = تجاوز الراتب)</span></h3><div class="bars">${bars}</div></div>
-  <div class="card"><h3 style="margin-top:0">توزيع شهر ${esc(key)}</h3>${rows || '<div class="mut">لا توجد مصروفات</div>'}${rest ? `<div class="mut">وباقي التصنيفات: ${fmt(rest)}</div>` : ''}</div>`;
+  return card('h-bars', 'المصروف خلال الأشهر', `<div class="mut cen" style="margin-bottom:4px">(الأحمر = تجاوز الراتب)</div><div class="bars">${bars}</div>`) +
+  card('h-dist', `توزيع شهر ${esc(key)}`, `${rows || '<div class="mut">لا توجد مصروفات</div>'}${rest ? `<div class="mut">وباقي التصنيفات: ${fmt(rest)}</div>` : ''}`);
 }
 function vHome() {
   const ms = S.settings.monthStart; const key = ui.month || curKey(); ui.month = key;
@@ -134,20 +184,20 @@ function vHome() {
   const pct = m.salary > 0 ? Math.min(100, (m.salaryExp / m.salary) * 100) : 0;
   const keys = Core.monthKeys(S); if (!keys.includes(key)) keys.unshift(key);
   const visible = keys.filter((k) => S.settings.hideBefore ? Core.monthRange(k, ms)[1] >= S.settings.hideBefore || ui.showOld : true);
-  const cs = cats().filter((c) => keys.some((k) => Core.monthSummary(S, k).byCat[c.id]) || true);
+  const cs = cats();
   const sums = {}; visible.forEach((k) => (sums[k] = Core.monthSummary(S, k)));
   const usedCats = cs.filter((c) => visible.some((k) => sums[k].byCat[c.id]));
   const years = {}; visible.forEach((k) => (years[k.slice(0, 4)] = years[k.slice(0, 4)] || []).push(k));
   const th = `<tr><th>الفترة</th>${usedCats.map((c) => `<th ${c.color ? `style="box-shadow:inset 0 4px 0 ${c.color}"` : ''}>${esc(c.name)}${c.logo ? `<img src="${c.logo}" style="width:24px;height:24px;border-radius:6px;display:block;margin:4px auto 0">` : ''}</th>`).join('')}<th>نسبة التوفير</th></tr>`;
-  const yearTables = Object.keys(years).sort().reverse().map((y, i) => `<details data-sc="h" data-yr="${y}" ${isOpen('h', y, i) ? 'open' : ''}><summary>${y}</summary><div class="tw"><table>${th}${years[y].map((k) => { const s = sums[k]; return `<tr class="${k === key ? 'sel' : ''}" data-act="pickMonth" data-k="${k}"><td><b>${k}</b></td>${usedCats.map((c) => `<td class="${c.kind === 'saving' ? 'sv' : ''}" ${c.color ? `style="background:${c.color}22"` : ''}>${s.byCat[c.id] ? fmt(s.byCat[c.id]) : ''}</td>`).join('')}<td>${s.salary ? Math.round((s.remaining / s.salary) * 100) + '%' : ''}</td></tr>`; }).join('')}</table></div></details>`).join('');
-  const top = Object.entries(m.byCat).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([id, v]) => `<span class="tag ${cById(id) && cById(id).kind === 'saving' ? 'sv' : ''}" ${catColor(id) ? `style="background:${catColor(id)}33;color:${catColor(id)}"` : ''}>${esc(cById(id) ? cById(id).name : '؟')} ${fmt(v)}</span>`).join(' ');
+  const yearTables = Object.keys(years).sort().reverse().map((y, i) => {
+    const tot = `<tr class="tot"><td>المجموع</td>${usedCats.map((c) => { const v = years[y].reduce((a, k) => a + (sums[k].byCat[c.id] || 0), 0); return `<td>${v ? fmt(Core.round2(v)) : ''}</td>`; }).join('')}<td></td></tr>`;
+    return `<details data-sc="h" data-yr="${y}" ${isOpen('h', y, i) ? 'open' : ''}><summary>${y}</summary><div class="tw"><table>${th}${years[y].map((k) => { const s = sums[k]; return `<tr class="${k === key ? 'sel' : ''}" data-act="pickMonth" data-k="${k}"><td><b>${k}</b></td>${usedCats.map((c) => `<td class="${c.kind === 'saving' ? 'sv' : ''}" ${c.color ? `style="background:${c.color}22"` : ''}>${s.byCat[c.id] ? fmt(s.byCat[c.id]) : ''}</td>`).join('')}<td>${s.salary ? Math.round((s.remaining / s.salary) * 100) + '%' : ''}</td></tr>`; }).join('')}${tot}</table></div></details>`;
+  }).join('');
   return `${over ? `<div class="alert">⚠ تنبيه: صرفت ${fmt(m.salaryExp)} وهذا أكثر من راتب هذا الشهر (${fmt(m.salary)}) بزيادة ${fmt(m.salaryExp - m.salary)}</div>` : ''}
-  <div class="card"><div class="row"><h2 class="sp"><b>${key}</b></h2></div>
-  <div class="row"><div class="sp"><div class="mut">مصروف من الراتب</div><div class="big ${over ? 'bad' : ''}">${fmt(m.salaryExp)}</div></div>
+  ${card('h-sum', esc(key), `<div class="row"><div class="sp"><div class="mut">مصروف من الراتب</div><div class="big ${over ? 'bad' : ''}">${fmt(m.salaryExp)}</div></div>
   <div class="sp"><div class="mut">المتبقي (التوفير)</div><div class="big ${m.remaining < 0 ? 'bad' : 'good'}">${m.salary ? fmt(m.remaining) : '—'}</div></div></div>
-  <div class="bar ${over ? 'over' : ''}"><i style="width:${pct}%"></i></div>
-  </div>${chartsHtml(key, m)}
-  ${yearTables}
+  <div class="bar ${over ? 'over' : ''}"><i style="width:${pct}%"></i></div>`)}${chartsHtml(key, m)}
+  ${hid('h-year') ? '' : yearTables}
   ${S.settings.hideBefore ? `<button class="b sm" data-act="toggleOld">${ui.showOld ? 'إخفاء' : 'إظهار'} التواريخ القديمة</button>` : ''}`;
 }
 
@@ -172,11 +222,12 @@ function handleSms(text) {
   ui.addType = r.kind; ui.cat = null; ui.pay = null; ui.payManual = false;
   const w = walletForBank(r.bank); ui.smsWalletFound = !!w; if (w) ui.wallet = w.id;
   ui.toWallet = null;
-  ui.prefill = { amt: r.ok && !r.foreign ? String(r.amount) : '', fee: r.fee ? String(r.fee) : '', note: r.note + (r.foreign ? ` (${r.cur} ${r.amount})` : ''), ts: r.ts || 0 };
+  ui.prefill = { amt: r.ok && !r.foreign ? String(r.amount) : '', fee: r.fee ? String(r.fee) : '', note: r.note + (r.foreign ? ` (${r.cur} ${r.amount})` : ''), shop: shopFor(r.note), ts: r.ts || 0 };
   // اقتراح التصنيف من آخر عملية بنفس الملاحظة
   if (r.kind === 'exp' && r.note) { const prev = S.tx.filter((t) => !t.del && t.type === 'exp' && t.note && t.note === r.note).sort((a, b) => b.ts - a.ts)[0]; if (prev && cById(prev.cat) && !cById(prev.cat).hidden) { ui.cat = prev.cat; ui.pay = prev.pay || cById(prev.cat).kind; } }
   ui.smsOpen = false; go('add');
 }
+const shopFor = (note) => { if (!note) return ''; const p = S.tx.filter((x) => !x.del && x.type === 'exp' && x.note === note && x.shop).sort((a, b) => b.ts - a.ts)[0]; return p ? p.shop : ''; };
 function paySegHtml() { return `<button class="b ${(ui.pay || 'salary') === 'salary' ? 'pri' : ''}" data-act="pickPay" data-p="salary">الراتب</button><button class="b ${ui.pay === 'saving' ? 'pri' : ''}" data-act="pickPay" data-p="saving">التوفير</button>`; }
 function catGridHtml() { return cats().map((c) => `<button class="cb ${c.kind === 'saving' ? 'sv' : ''} ${ui.cat === c.id ? 'on' : ''}" ${c.color ? `style="border-color:${c.color};${ui.cat === c.id ? `background:${c.color};color:#fff` : `background:${c.color}1f`}"` : ''} data-act="pickCat" data-id="${c.id}">${c.logo ? `<img src="${c.logo}" style="width:22px;height:22px;border-radius:5px;vertical-align:middle;margin-left:6px">` : ''}${esc(c.name)}</button>`).join(''); }
 function vAdd() {
@@ -189,22 +240,25 @@ function vAdd() {
   const recent = []; { const seen = new Set(); for (const x of expTx) { if (recent.length >= 6) break; const k = x.cat + '|' + (x.note || '') + '|' + x.amount; if (seen.has(k)) continue; seen.add(k); recent.push(x); } }
   ui.recentList = recent;
   const noteSet = []; { const seen = new Set(); for (const x of expTx.slice(0, 600)) { const n = (x.note || '').trim(); if (!n || n === 'من الداشبورد' || seen.has(n)) continue; seen.add(n); noteSet.push(n); if (noteSet.length >= 80) break; } }
-  const recentHtml = t === 'exp' && recent.length ? `<div class="mut" style="margin-bottom:4px">الأخيرة (اضغط لتعبئتها):</div><div class="row" style="gap:6px;margin-bottom:10px">${recent.map((x, i) => `<button class="b sm" data-act="useRecent" data-i="${i}">${esc((cById(x.cat) || {}).name || '؟')} · ${fmt(x.amount)}${x.note ? ' · ' + esc(x.note.slice(0, 12)) : ''}</button>`).join('')}</div>` : '';
-  const smsBox = `${ui.sms ? smsBanner() : ''}<details class="card" ${ui.smsOpen ? 'open' : ''}><summary>📩 لصق نص رسالة البنك</summary><textarea id="sms_in" rows="4" placeholder="الصق نص الرسالة هنا"></textarea><button class="b pri" data-act="parseSms">قراءة الرسالة</button></details>`;
+  const recentHtml = t === 'exp' && recent.length ? `<div class="mut" style="margin-bottom:4px">الأخيرة (اضغط لتعبئتها):</div><div class="row" style="gap:6px;margin-bottom:8px">${recent.map((x, i) => `<button class="b sm" data-act="useRecent" data-i="${i}">${esc((cById(x.cat) || {}).name || '؟')} · ${fmt(x.amount)}${x.shop || x.note ? ' · ' + esc((x.shop || x.note).slice(0, 12)) : ''}</button>`).join('')}</div>` : '';
+  const smsBox = `${ui.sms ? smsBanner() : ''}<textarea id="sms_in" class="sms" rows="1" data-chg="smsIn" placeholder="📩 الصق رسالة البنك هنا"></textarea>`;
+  const shopVal = pf.shop != null && pf.shop !== '' ? pf.shop : shopFor(pf.note);
+  const noteLabel = t === 'exp' ? 'الاسم المختصر' : t === 'income' ? 'المصدر' : 'الوصف';
   return `${smsBox}<div class="seg"><button class="${t === 'exp' ? 'on' : ''}" data-act="addType" data-t="exp">مصروف</button><button class="${t === 'transfer' ? 'on' : ''}" data-act="addType" data-t="transfer">تحويل</button><button class="${t === 'income' ? 'on' : ''}" data-act="addType" data-t="income">دخل</button></div>
   <div class="card">
   ${recentHtml}<h3 style="margin-top:0">${t === 'transfer' ? 'من محفظة' : t === 'income' ? 'تدخل في محفظة' : 'ادفع من محفظة'}</h3>${walBtns(ui.wallet, 'pickWallet')}
   ${t === 'transfer' ? `<h3>إلى محفظة</h3>${walBtns(ui.toWallet, 'pickTo')}` : ''}
   ${t === 'exp' ? `<h3>الخصم من</h3><div id="paySeg" class="src">${paySegHtml()}</div><h3>التصنيف</h3><div id="catGrid" class="cats">${catGridHtml()}</div>` : ''}
-  <div class="row"><div class="sp"><label class="f">${t === 'exp' ? 'السعر' : 'المبلغ'}</label><input id="f_amt" inputmode="decimal" placeholder="0" value="${esc(pf.amt || '')}"></div>
-  ${t === 'exp' ? `<div style="width:90px"><label class="f">الكمية</label><input id="f_qty" inputmode="decimal" value="${esc(pf.qty || 1)}"></div>` : ''}
-  ${t === 'transfer' ? `<div style="width:120px"><label class="f">+ رسوم</label><input id="f_fee" inputmode="decimal" placeholder="0" value="${esc(pf.fee || '')}"></div>` : ''}</div>
+  <div class="row nw"><div style="width:90px;flex:none"><label class="f">${t === 'exp' ? 'السعر' : 'المبلغ'}</label><input id="f_amt" inputmode="decimal" placeholder="0" value="${esc(pf.amt || '')}"></div>
+  ${t === 'exp' ? `<div style="width:45px;flex:none"><label class="f">الكمية</label><input id="f_qty" inputmode="decimal" value="${esc(pf.qty || 1)}" style="padding:0 2px;text-align:center"></div>` : ''}
+  ${t === 'transfer' ? `<div style="width:80px;flex:none"><label class="f">+ رسوم</label><input id="f_fee" inputmode="decimal" placeholder="0" value="${esc(pf.fee || '')}"></div>` : ''}
+  <div class="sp" style="min-width:0"><label class="f">${noteLabel}</label><input id="f_note" ${t === 'exp' ? 'list="notes_dl" data-chg="noteChg"' : ''} value="${esc(pf.note || '')}"></div></div><datalist id="notes_dl">${noteSet.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
   ${t === 'exp' ? `<div class="mut" id="totalHint"></div>` : ''}
-  <label class="f">${t === 'exp' ? 'المحل' : t === 'income' ? 'المصدر (اختياري)' : 'الوصف (اختياري)'}</label><input id="f_note" ${t === 'exp' ? 'list="notes_dl" data-chg="noteChg"' : ''} placeholder="${t === 'income' ? 'راتب / مكافأة / استرجاع…' : t === 'exp' ? 'اسم المحل أو التاجر' : ''}" value="${esc(pf.note || '')}"><datalist id="notes_dl">${noteSet.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
-  <label class="f">ملاحظات (اختياري)</label><input id="f_memo" placeholder="أي تفاصيل تبي تحفظها" value="${esc(pf.memo || '')}">
-  <label class="f">الوقت والتاريخ (تلقائي الآن — عدّله لو تبي)</label><input id="f_ts" type="datetime-local" value="${tsToInput(pf.ts || Core.nowLocalTs())}">
-  <button class="b pri" style="width:100%;padding:14px" data-act="saveNew">حفظ</button></div>`;
+  <div class="row nw">${t === 'exp' ? `<input id="f_shop" placeholder="اسم المحل" value="${esc(shopVal)}" style="flex:1;min-width:0">` : ''}<input id="f_memo" placeholder="ملاحظات" value="${esc(pf.memo || '')}" style="flex:1;min-width:0"></div>
+  <input id="f_ts" type="datetime-local" value="${tsToInput(pf.ts || Core.nowLocalTs())}"></div>
+  <div id="saveBar"><button class="b pri" data-act="saveNew">حفظ</button></div>`;
 }
+document.addEventListener('paste', (e) => { if (e.target && e.target.id === 'sms_in') setTimeout(() => actions.parseSms(), 60); });
 document.addEventListener('input', (e) => {
   if (e.target.id && e.target.id.startsWith('rc_')) { const w = e.target.dataset.w; const el = $('#rcd_' + w); const v = e.target.value.trim(); if (!v) { el.textContent = ''; return; } const diff = Core.round2(parseNum(v) - (Core.balances(S)[w] || 0)); el.innerHTML = Math.abs(diff) < 0.005 ? '<span class="good">✓ مطابق</span>' : diff < 0 ? `<span class="bad">البنك أقل من التطبيق بمقدار ${fmt(-diff)} — غالباً مصروف ما سجلته</span>` : `<span class="good">البنك أكثر من التطبيق بمقدار ${fmt(diff)} — غالباً دخل أو تحويل ما سجلته</span>`; return; }
   if (e.target.id === 'f_amt' || e.target.id === 'f_qty') { const h = $('#totalHint'); if (h) h.textContent = 'الإجمالي: ' + fmt(parseNum($('#f_amt').value) * (parseNum($('#f_qty').value) || 1)); }
@@ -213,12 +267,12 @@ document.addEventListener('input', (e) => {
 /* ---------------- السجل ---------------- */
 function vLog() {
   const ms = S.settings.monthStart; const keys = Core.monthKeys(S); const key = ui.logMonth || ui.month || curKey(); ui.logMonth = key;
-  const list = S.tx.filter((t) => !t.del && Core.monthKey(t.ts, ms) === key).filter((t) => !ui.logWallet || t.wallet === ui.logWallet || t.to === ui.logWallet).filter((t) => !ui.logCat || t.cat === ui.logCat).filter((t) => !ui.logFilter || ((cById(t.cat) || {}).name || '').includes(ui.logFilter) || (t.note || '').includes(ui.logFilter) || (t.memo || '').includes(ui.logFilter)).sort((a, b) => b.ts - a.ts);
+  const list = S.tx.filter((t) => !t.del && Core.monthKey(t.ts, ms) === key).filter((t) => !ui.logWallet || t.wallet === ui.logWallet || t.to === ui.logWallet).filter((t) => !ui.logCat || t.cat === ui.logCat).filter((t) => !ui.logFilter || ((cById(t.cat) || {}).name || '').includes(ui.logFilter) || (t.note || '').includes(ui.logFilter) || (t.shop || '').includes(ui.logFilter) || (t.memo || '').includes(ui.logFilter)).sort((a, b) => b.ts - a.ts);
   const byDay = {}; list.forEach((t) => (byDay[Core.fmtDate(t.ts)] = byDay[Core.fmtDate(t.ts)] || []).push(t));
-  return `<div class="card"><div class="row" style="flex-wrap:nowrap;gap:6px"><select id="logSel" data-chg="logMonth" style="width:104px;flex:none;margin:0;padding:9px 6px">${[...new Set([key, ...keys])].sort().reverse().map((k) => `<option value="${k}" ${k === key ? 'selected' : ''}>${k}</option>`).join('')}</select><input id="logQ" placeholder="بحث" value="${esc(ui.logFilter)}" data-chg="logQ" style="flex:1;min-width:0;margin:0"><span class="mut" style="white-space:nowrap">${list.length} عملية</span></div>
-  <div class="row" style="flex-wrap:nowrap;gap:6px;margin-top:8px"><select data-chg="logW" style="flex:1;min-width:0;margin:0;padding:8px 6px"><option value="">كل المحافظ</option>${wallets(true).map((w) => `<option value="${w.id}" ${ui.logWallet === w.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select><select data-chg="logC" style="flex:1;min-width:0;margin:0;padding:8px 6px"><option value="">كل التصنيفات</option>${cats(true).map((c) => `<option value="${c.id}" ${ui.logCat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
-  <div class="mut" style="margin-top:6px">مجموع المصروف في العرض الحالي: <b>${fmt(Core.round2(list.filter((t) => t.type === 'exp').reduce((s2, t) => s2 + t.amount, 0)))}</b></div></div>
-  ${Object.keys(byDay).map((d) => `<div class="card"><h3 style="margin-top:0">${d}</h3>${byDay[d].map(itemHtml).join('')}</div>`).join('') || '<div class="card mut">لا توجد عمليات</div>'}`;
+  const sm = 'height:var(--h);margin:0;padding:0 6px;font-size:13px;min-width:0';
+  return `${card('l-filter', 'الفلاتر', `<div class="row" style="flex-wrap:nowrap;gap:4px"><select id="logSel" data-chg="logMonth" style="${sm};width:84px;flex:none">${[...new Set([key, ...keys])].sort().reverse().map((k) => `<option value="${k}" ${k === key ? 'selected' : ''}>${k}</option>`).join('')}</select><input id="logQ" placeholder="بحث" value="${esc(ui.logFilter)}" data-chg="logQ" style="${sm};flex:1.2"><select data-chg="logW" style="${sm};flex:1"><option value="">المحافظ</option>${wallets(true).map((w) => `<option value="${w.id}" ${ui.logWallet === w.id ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select><select data-chg="logC" style="${sm};flex:1"><option value="">التصنيفات</option>${cats(true).map((c) => `<option value="${c.id}" ${ui.logCat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>`)}
+  ${card('l-sum', `${list.length} عملية`, `<div class="mut cen">مجموع المصروف في العرض الحالي: <b>${fmt(Core.round2(list.filter((t) => t.type === 'exp').reduce((s2, t) => s2 + t.amount, 0)))}</b></div>`)}
+  ${Object.keys(byDay).map((d) => card('ld-' + d, d, byDay[d].map(itemHtml).join(''))).join('') || '<div class="card mut cen">لا توجد عمليات</div>'}`;
 }
 function itemHtml(t) {
   const c = cById(t.cat), w = wById(t.wallet), w2 = wById(t.to);
@@ -227,7 +281,7 @@ function itemHtml(t) {
   else if (t.type === 'adj') { title = 'تسوية رصيد'; tag = `<span class="tag tr">${esc(w ? w.name : '')}</span>`; amt = (t.amount > 0 ? '+' : '') + fmt(t.amount); cls = t.amount < 0 ? 'bad' : 'good'; }
   else if (t.type === 'income') { title = 'دخل'; tag = `<span class="tag">${esc(w ? w.name : '')}</span>`; amt = '+' + fmt(t.amount); cls = 'good'; }
   else { title = (c && c.logo ? `<img src="${c.logo}" style="width:22px;height:22px;border-radius:6px;vertical-align:middle;margin-inline-end:6px">` : '') + (c && c.color && !c.logo ? `<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c.color};margin-inline-end:6px"></span>` : '') + esc(c ? c.name : '؟'); tag = `<span class="tag ${c && c.kind === 'saving' ? 'sv' : ''}">${esc(t.legacy ? 'قديم' : w ? w.name : '')}</span>`; amt = fmt(t.amount); }
-  return `<div class="item" data-act="editTx" data-id="${esc(t.id)}"><div class="sp"><div><b>${title}</b> ${tag}</div><div class="mut">${Core.fmtTime(t.ts)}${t.qty && t.qty !== 1 ? ' · ×' + t.qty : ''}${t.note ? ' · ' + esc(t.note) : ''}${t.memo ? ' · <i>' + esc(t.memo) + '</i>' : ''}</div></div><div class="amt ${cls}">${amt}</div></div>`;
+  return `<div class="item" data-act="editTx" data-id="${esc(t.id)}"><div class="sp"><div><b>${title}</b> ${tag}</div><div class="mut">${Core.fmtTime(t.ts)}${t.qty && t.qty !== 1 ? ' · ×' + t.qty : ''}${t.shop ? ' · ' + esc(t.shop) + (t.note && t.note !== t.shop ? ' <span style="opacity:.7">(' + esc(t.note) + ')</span>' : '') : t.note ? ' · ' + esc(t.note) : ''}${t.memo ? ' · <i>' + esc(t.memo) + '</i>' : ''}</div></div><div class="amt ${cls}">${amt}</div></div>`;
 }
 
 /* ---------------- المحافظ ---------------- */
@@ -250,40 +304,59 @@ function vWallets() {
   const wcol = (w) => w.color || '#1f5fa8'; const tint = (c, p) => `color-mix(in srgb, ${c} ${p}%, var(--card))`;
   const head = `<tr><th rowspan="2">الفترة</th>${ws.map((w) => `<th colspan="3" style="background:${wcol(w)};color:#fff">${esc(w.name)}</th>`).join('')}<th colspan="3">الكلي</th></tr><tr>${[...ws, 0].map((w) => `<th class="hs">بداية الشهر</th><th class="he">نهاية الشهر</th><th ${w ? `style="background:${tint(wcol(w), 38)}"` : ''}>الفرق</th>`).join('')}</tr>`;
   const tbl = Object.keys(years).sort().reverse().map((y, i) => `<details data-sc="w" data-yr="${y}" ${isOpen('w', y, i) ? 'open' : ''}><summary>${y}</summary><div class="tw"><table>${head}${years[y].map((k) => { const [a, b] = Core.monthRange(k, ms); let s0 = 0, s1 = 0; const cells = ws.map((w) => { const x = balAt(ser[w.id], a - 1), y2 = balAt(ser[w.id], b); s0 += x; s1 += y2; return `<td class="cs">${fmt(x)}</td><td class="ce">${fmt(y2)}</td><td class="${y2 - x < 0 ? 'bad' : 'good'}" style="background:${tint(wcol(w), 16)}">${fmt(y2 - x)}</td>`; }).join(''); return `<tr><td><b>${k}</b></td>${cells}<td class="cs">${fmt(s0)}</td><td class="ce">${fmt(s1)}</td><td class="${s1 - s0 < 0 ? 'bad' : 'good'}">${fmt(s1 - s0)}</td></tr>`; }).join('')}</table></div></details>`).join('');
-  return `<div class="card"><h2>الأرصدة الحالية</h2><div class="wal">${ws.map((w) => `<div class="wb">${walletIcon(w)}<b>${esc(w.name)}</b><span>${fmt(bal[w.id])}</span></div>`).join('')}</div><div class="row"><div class="sp mut">الكلي</div><div class="big">${fmt(total)}</div></div>
-  <div class="mut">الأرصدة تتحدث تلقائياً مع كل عملية. السجلات القديمة (قبل 2020) بدون محفظة ولا تؤثر على الأرصدة.</div></div>
-  <div class="card"><div class="row"><div class="sp"><b>مطابقة مع البنك</b><div class="mut">${S.settings.recon ? 'آخر مطابقة: ' + Core.fmtDate(S.settings.recon.ts) : 'لم تتم مطابقة بعد'}</div></div><button class="b pri" data-act="recon">طابق الآن</button></div></div>
-  <h3>بداية ونهاية كل شهر (مثل شيت total)</h3>${tbl}`;
+  return card('w-bal', 'الأرصدة الحالية', `<div class="wal">${ws.map((w) => `<div class="wb">${walletIcon(w)}<b>${esc(w.name)}</b><span>${fmt(bal[w.id])}</span></div>`).join('')}</div><div class="row"><div class="sp mut">الكلي</div><div class="big">${fmt(total)}</div></div>
+  <div class="mut">الأرصدة تتحدث تلقائياً مع كل عملية. السجلات القديمة (قبل 2020) بدون محفظة ولا تؤثر على الأرصدة.</div>`)
+  + card('w-rec', 'المطابقة مع البنك', `<div class="row"><div class="sp"><div class="mut">${S.settings.recon ? 'آخر مطابقة: ' + Core.fmtDate(S.settings.recon.ts) : 'لم تتم مطابقة بعد'}</div></div><button class="b pri" data-act="recon">طابق الآن</button></div>`)
+  + card('w-tbl', 'بداية ونهاية كل شهر', tbl);
 }
 
 /* ---------------- الإعدادات ---------------- */
 function vSettings() {
   const d = S.settings.dropbox;
-  const THEME = { auto: '🌓', light: '☀️', dark: '🌙' };
-  const mkeys = [...new Set([...Core.monthKeys(S), curKey()])].sort().reverse(); const sm = ui.salMonth || curKey();
-  return `<div class="card"><div class="row" style="flex-wrap:nowrap"><h2 class="sp" style="margin:0">الشهر والمظهر</h2><button class="b" data-act="cycleTheme" aria-label="المظهر" style="font-size:20px;padding:4px 12px;line-height:1.3">${THEME[S.settings.theme] || THEME.auto}</button></div>
-  <div class="row" style="align-items:flex-end;flex-wrap:nowrap;margin-top:8px"><div style="width:78px;flex:none"><label class="f">بداية الشهر</label><input id="s_ms" type="number" inputmode="numeric" min="1" max="28" value="${S.settings.monthStart}" data-chg="setMs" style="text-align:center;padding:11px 4px"></div>
-  <div class="sp" style="min-width:0"><label class="f">إخفاء الأشهر قبل تاريخ</label><input type="date" value="${S.settings.hideBefore ? Core.fmtDate(S.settings.hideBefore).replace(/\//g, '-') : ''}" data-chg="setHide"></div></div></div>
-  <div class="card"><h2>الراتب الشهري</h2><div class="row" style="flex-wrap:nowrap"><select id="sal_m" data-chg="salMonth" style="flex:1;margin:0">${mkeys.map((k) => `<option value="${k}" ${k === sm ? 'selected' : ''}>${k} — ${S.salaries[k] ? fmt(S.salaries[k]) : 'غير محدد'}</option>`).join('')}</select><button class="b pri" data-act="salaryBtn">تعديل</button></div></div>
-  <div class="card"><h2>المحافظ</h2>${wallets(true).map((w, i) => `<div class="item">${walletIcon(w, 'mini')}<div class="sp" data-act="editWallet" data-id="${w.id}" style="cursor:pointer"><b>${esc(w.name)}</b>${w.hidden ? ' <span class="mut">(مخفية)</span>' : ''}</div><span class="drag"><button class="b sm" data-act="moveW" data-id="${w.id}" data-d="-1">▲</button><button class="b sm" data-act="moveW" data-id="${w.id}" data-d="1">▼</button></span></div>`).join('')}<button class="b" style="margin-top:8px" data-act="editWallet" data-id="">+ محفظة جديدة</button></div>
-  <div class="card"><h2>التصنيفات</h2><div class="mut">كل تصنيف: يُحسب على راتب الشهر أو على التوفير. الحذف = إخفاء (العمليات القديمة تبقى).</div>${cats(true).map((c) => `<div class="item">${walletIcon({ name: c.name, logo: c.logo, color: c.color || '#6b736e' }, 'mini')}<div class="sp ${c.hidden ? 'mut' : ''}" data-act="editCat" data-id="${c.id}" style="cursor:pointer"><b>${esc(c.name)}</b> <span class="tag ${c.kind === 'saving' ? 'sv' : ''}">${c.kind === 'saving' ? 'توفير' : 'راتب'}</span>${c.hidden ? ' (مخفي)' : ''}</div><span class="drag"><button class="b sm" data-act="moveC" data-id="${c.id}" data-d="-1">▲</button><button class="b sm" data-act="moveC" data-id="${c.id}" data-d="1">▼</button></span></div>`).join('')}<button class="b" style="margin-top:8px" data-act="editCat" data-id="">+ تصنيف جديد</button> <button class="b" style="margin-top:8px" data-act="mergeDups">دمج التصنيفات المكررة</button></div>
-  <div class="card"><h2>Excel</h2><div class="row"><label class="b pri sp" style="text-align:center">استيراد من Excel<input type="file" accept=".xlsx,.xls" data-chg="importXlsx"></label><button class="b sp" data-act="exportXlsx">تصدير إلى Excel</button></div><div class="mut" style="margin-top:6px">الاستيراد يكرر نفس عمليات الملف بدون تضاعف لو استوردت مرتين. العمليات اللي أضفتها من التطبيق لا تُمس.</div></div>
-  <div class="card"><h2>Dropbox</h2>
-  <div class="mut">الربط يخلي ملف Excel يتحدث في مجلد Dropbox بعد كل مزامنة، والعمليات بدون نت تنحفظ وتنرفع لما يرجع النت. الدمج تلقائي حسب الوقت وبدون فقدان بيانات.</div>
+  const mkeys = [...new Set([...Core.monthKeys(S), curKey()])].sort().reverse(); const sm = ui.salMonth || curKey(); ui.salMonth = sm;
+  const bgT = (S.settings.bg || {}).type || 'none';
+  const vis = VIS.map(([g, items]) => `<div class="mut" style="margin:6px 0 2px"><b>${g}</b></div><div class="fl">${items.map(([id, n]) => `<label><input type="checkbox" ${hid(id) ? '' : 'checked'} data-chg="toggleVis" data-id="${id}">${n}</label>`).join('')}</div>`).join('');
+  return `${card('s-month', 'الأشهر وبداية الاحتساب', `<div class="row nw"><div style="width:78px;flex:none"><label class="f">بداية الشهر</label><input id="s_ms" type="number" inputmode="numeric" min="1" max="28" value="${S.settings.monthStart}" data-chg="setMs" style="text-align:center;padding:0 4px"></div>
+  <div class="sp" style="min-width:0"><label class="f">إخفاء الأشهر قبل تاريخ</label><input type="date" value="${S.settings.hideBefore ? Core.fmtDate(S.settings.hideBefore).replace(/\//g, '-') : ''}" data-chg="setHide"></div></div>`)}
+  ${card('s-salary', 'الراتب الشهري', `<div class="row nw"><div style="flex:1.2;min-width:0"><label class="f">الشهر</label><select id="sal_m" data-chg="salMonth">${mkeys.map((k) => `<option value="${k}" ${k === sm ? 'selected' : ''}>${k}</option>`).join('')}</select></div><div style="flex:1;min-width:0"><label class="f">الراتب</label><input id="sal_v" inputmode="decimal" placeholder="غير محدد" value="${S.salaries[sm] || ''}" data-chg="salSave"></div><div style="width:64px;flex:none"><label class="f">يوم النزول</label><input id="sal_d" type="number" inputmode="numeric" min="1" max="28" value="${Core.starts[sm] || S.settings.monthStart}" data-chg="salSave" style="text-align:center;padding:0 4px"></div></div><div class="mut cen" id="sal_info">${Core.monthLabel(sm, S.settings.monthStart)}</div>`)}
+  ${card('s-wallets', 'المحافظ', `${wallets(true).map((w, i) => `<div class="item">${walletIcon(w, 'mini')}<div class="sp" data-act="editWallet" data-id="${w.id}" style="cursor:pointer"><b>${esc(w.name)}</b>${w.hidden ? ' <span class="mut">(مخفية)</span>' : ''}</div><span class="drag"><button class="b sm" data-act="moveW" data-id="${w.id}" data-d="-1">▲</button><button class="b sm" data-act="moveW" data-id="${w.id}" data-d="1">▼</button></span></div>`).join('')}<button class="b" style="margin-top:6px" data-act="editWallet" data-id="">+ محفظة جديدة</button>`)}
+  ${card('s-cats', 'التصنيفات', `<div class="mut">كل تصنيف: يُحسب على راتب الشهر أو على التوفير. الحذف = إخفاء (العمليات القديمة تبقى).</div>${cats(true).map((c) => `<div class="item">${walletIcon({ name: c.name, logo: c.logo, color: c.color || '#6b736e' }, 'mini')}<div class="sp ${c.hidden ? 'mut' : ''}" data-act="editCat" data-id="${c.id}" style="cursor:pointer"><b>${esc(c.name)}</b> <span class="tag ${c.kind === 'saving' ? 'sv' : ''}">${c.kind === 'saving' ? 'توفير' : 'راتب'}</span>${c.hidden ? ' (مخفي)' : ''}</div><span class="drag"><button class="b sm" data-act="moveC" data-id="${c.id}" data-d="-1">▲</button><button class="b sm" data-act="moveC" data-id="${c.id}" data-d="1">▼</button></span></div>`).join('')}<button class="b" style="margin-top:6px" data-act="editCat" data-id="">+ تصنيف جديد</button> <button class="b" style="margin-top:6px" data-act="mergeDups">دمج التصنيفات المكررة</button>`)}
+  ${card('s-theme', 'الثيمات والخلفية', `<div class="mut cen" style="margin-bottom:6px">الفاتح/الغامق من زر المظهر في الشريط العلوي، وهذي ثيمات زجاجية تشتغل مع الاثنين.</div>
+  <div class="gg"><button class="gt ${!S.settings.glass || S.settings.glass === 'none' ? 'on' : ''}" data-act="setGlass" data-g="none"><i style="background:linear-gradient(135deg,#1f5fa8,#e6eef8)"></i>عادي</button>${GLASS.map(([k, n, h]) => `<button class="gt ${S.settings.glass === k ? 'on' : ''}" data-act="setGlass" data-g="${k}"><i style="background:linear-gradient(135deg,hsl(${h} 80% 62%),hsl(${h + 40} 80% 45%))"></i>${n}</button>`).join('')}</div>
+  <div class="mut" style="margin:6px 0 4px"><b>الخلفية</b></div><div class="bgs">${BGS.map(([k, n]) => `<button class="b sm ${bgT === k ? 'on' : ''}" data-act="setBg" data-t="${k}">${n}</button>`).join('')}<label class="b sm ${bgT === 'file' ? 'on' : ''}">صورة / GIF / فيديو<input type="file" accept="image/*,video/*" data-chg="bgFile"></label></div>
+  <div class="row nw"><div class="sp mut">لون ثابت للخلفية</div><input type="color" id="bg_col" value="${(S.settings.bg || {}).color || '#0e1420'}" data-chg="setBgColor" style="width:64px;flex:none"></div>
+  <div class="mut">الصورة أو الفيديو اللي ترفعه يُحفظ على هذا الجهاز فقط (ما يرفع لـ Dropbox).</div>`)}
+  ${card('s-excel', 'Excel', `<div class="row"><label class="b pri sp" style="text-align:center">استيراد من Excel<input type="file" accept=".xlsx,.xls" data-chg="importXlsx"></label><button class="b sp" data-act="exportXlsx">تصدير إلى Excel</button></div><div class="mut" style="margin-top:6px">الاستيراد يكرر نفس عمليات الملف بدون تضاعف لو استوردت مرتين. العمليات اللي أضفتها من التطبيق لا تُمس.</div>`)}
+  ${card('s-dropbox', 'Dropbox', `<div class="mut">الربط يخلي ملف Excel يتحدث في مجلد Dropbox بعد كل مزامنة، والعمليات بدون نت تنحفظ وتنرفع لما يرجع النت. الدمج تلقائي حسب الوقت وبدون فقدان بيانات.</div>
   <label class="f">App key (من dropbox.com/developers → Create app → Scoped access → Full Dropbox أو App folder)</label><input id="d_key" value="${esc(d.key)}" data-chg="dbKey" placeholder="App key">
   <label class="f">مجلد Dropbox</label><input id="d_folder" value="${esc(d.folder)}" data-chg="dbFolder">
   <div class="mut">Redirect URI المطلوب إضافته في إعدادات تطبيق Dropbox: <b dir="ltr">${esc(location.origin + location.pathname)}</b></div>
-  <div class="row" style="margin-top:8px">${d.token ? `<button class="b pri" data-act="syncNow">مزامنة الآن</button><button class="b dng" data-act="dbLogout">فصل</button>` : `<button class="b pri" data-act="dbLogin">ربط Dropbox</button>`}</div>
-  <div class="mut" id="syncInfo">${d.last ? 'آخر مزامنة: ' + new Date(d.last).toLocaleString('ar') : ''}</div></div>
-  <div class="card"><h2>نسخة احتياطية</h2><div class="row"><button class="b sp" data-act="backupJson">حفظ نسخة JSON</button><label class="b sp" style="text-align:center">استرجاع من JSON<input type="file" accept=".json" data-chg="restoreJson"></label></div></div>
-  <div class="mut" style="text-align:center;padding:8px">تطبيق الصرفيات — الإصدار ${APP_VERSION}</div>`;
+  <div class="row" style="margin-top:6px">${d.token ? `<button class="b pri" data-act="syncNow">مزامنة الآن</button><button class="b dng" data-act="dbLogout">فصل</button>` : `<button class="b pri" data-act="dbLogin">ربط Dropbox</button>`}</div>
+  <div class="mut" id="syncInfo">${d.last ? 'آخر مزامنة: ' + new Date(d.last).toLocaleString('ar') : ''}</div>`)}
+  ${card('s-backup', 'نسخة احتياطية', `<div class="row"><button class="b sp" data-act="backupJson">حفظ نسخة JSON</button><label class="b sp" style="text-align:center">استرجاع من JSON<input type="file" accept=".json" data-chg="restoreJson"></label></div>`)}
+  <div class="card"><div class="ct" data-act="toggleCard" data-id="s-vis">إخفاء بعض البطاقات والشاشات</div><div class="cbody"><div class="mut">الصح = ظاهرة. الشاشات والبطاقات المخفية ما تنحذف بياناتها، تقدر ترجعها من هنا.</div>${vis}</div></div>
+  <div class="mut" style="text-align:center;padding:6px">تطبيق الصرفيات — الإصدار ${APP_VERSION}</div>`;
 }
 
 /* ---------------- الإجراءات ---------------- */
 const actions = {
-  parseSms: () => { const t = ($('#sms_in').value || '').trim(); if (!t) return toast('الصق نص الرسالة أولاً', true); handleSms(t); },
-  useRecent: (d) => { const x = (ui.recentList || [])[+d.i]; if (!x) return; ui.addType = 'exp'; ui.wallet = x.wallet; ui.cat = x.cat; ui.pay = x.pay || (cById(x.cat) || {}).kind || 'salary'; ui.payManual = true; ui.prefill = { amt: String(x.unit != null && !isNaN(x.unit) ? x.unit : x.amount), qty: x.qty && x.qty !== 1 ? String(x.qty) : '', note: x.note || '', ts: 0 }; ui.sms = null; ui.smsHash = null; render(); window.scrollTo(0, 0); toast('تمت التعبئة — عدّل المبلغ إذا لزم ثم احفظ'); },
-  noteChg: (d, el) => { const v = el.value.trim(); if (!v || ui.addType !== 'exp' || ui.cat) return; const prev = S.tx.filter((x) => !x.del && x.type === 'exp' && x.note === v).sort((a, b) => b.ts - a.ts)[0]; if (!prev || !cById(prev.cat) || cById(prev.cat).hidden || cById(prev.cat).del) return; ui.cat = prev.cat; if (!ui.payManual) ui.pay = prev.pay || cById(prev.cat).kind; const g = $('#catGrid'), p = $('#paySeg'); if (g) g.innerHTML = catGridHtml(); if (p) p.innerHTML = paySegHtml(); toast('اقترحت التصنيف: ' + cById(prev.cat).name); },
+  toggleCard: (d, el) => { const c = el.closest('.card'); if (!c) return; const on = c.classList.toggle('collapsed'); ui.coll[d.id] = on ? 1 : 0; if (!on) delete ui.coll[d.id]; try { localStorage.setItem('sarf_coll', JSON.stringify(ui.coll)); } catch (e) {} },
+  openSettings: () => go(ui.tab === 'settings' ? 'home' : 'settings'),
+  toggleVis: async (d, el) => { S.settings.hidden = S.settings.hidden || {}; if (el.checked) delete S.settings.hidden[d.id]; else S.settings.hidden[d.id] = 1; await touchSettings(); const y = window.scrollY; render(); window.scrollTo(0, y); },
+  smsIn: () => actions.parseSms(),
+  setGlass: async (d) => { S.settings.glass = d.g; if (d.g !== 'none' && (!S.settings.bg || S.settings.bg.type === 'none')) S.settings.bg = { type: 'a1' }; applyTheme(); await touchSettings(); const y = window.scrollY; render(); window.scrollTo(0, y); },
+  setBg: async (d) => { S.settings.bg = Object.assign({}, S.settings.bg, { type: d.t, v: Date.now() }); applyTheme(); await touchSettings(); const y = window.scrollY; render(); window.scrollTo(0, y); },
+  setBgColor: async (d, el) => { S.settings.bg = { type: 'color', color: el.value, v: Date.now() }; applyTheme(); await touchSettings(); const y = window.scrollY; render(); window.scrollTo(0, y); },
+  bgFile: async (d, el) => { const f = el.files[0]; if (!f) return; const kind = f.type.startsWith('video') ? 'video' : f.type.startsWith('image') ? 'image' : null; if (!kind) return toast('اختر صورة أو GIF أو فيديو', true); if (f.size > 40 * 1024 * 1024) return toast('الملف كبير (أكثر من 40MB)، اختر أصغر', true); bgMem = { type: kind, blob: f }; try { await DB.set('bgfile', bgMem); } catch (e) { toast('ما قدرت أحفظ الخلفية على الجهاز، تشتغل حتى تقفل التطبيق', true); } S.settings.bg = { type: 'file', v: Date.now() }; applyTheme(); await touchSettings(); el.value = ''; const y = window.scrollY; render(); window.scrollTo(0, y); },
+  parseSms: () => { const t = ((($('#sms_in') || {}).value) || '').trim(); if (!t) return toast('الصق نص الرسالة أولاً', true); handleSms(t); },
+  useRecent: (d) => { const x = (ui.recentList || [])[+d.i]; if (!x) return; ui.addType = 'exp'; ui.wallet = x.wallet; ui.cat = x.cat; ui.pay = x.pay || (cById(x.cat) || {}).kind || 'salary'; ui.payManual = true; ui.prefill = { amt: String(x.unit != null && !isNaN(x.unit) ? x.unit : x.amount), qty: x.qty && x.qty !== 1 ? String(x.qty) : '', note: x.note || '', shop: x.shop || '', ts: 0 }; ui.sms = null; ui.smsHash = null; render(); window.scrollTo(0, 0); toast('تمت التعبئة — عدّل المبلغ إذا لزم ثم احفظ'); },
+  noteChg: (d, el) => {
+    const v = el.value.trim(); if (!v || ui.addType !== 'exp') return;
+    const fs = $('#f_shop'); if (fs && !fs.value.trim()) { const sh = shopFor(v); if (sh) { fs.value = sh; toast('اسم المحل: ' + sh); } }
+    if (ui.cat) return;
+    const prev = S.tx.filter((x) => !x.del && x.type === 'exp' && x.note === v).sort((a, b) => b.ts - a.ts)[0]; if (!prev || !cById(prev.cat) || cById(prev.cat).hidden || cById(prev.cat).del) return;
+    ui.cat = prev.cat; if (!ui.payManual) ui.pay = prev.pay || cById(prev.cat).kind; const g = $('#catGrid'), p = $('#paySeg'); if (g) g.innerHTML = catGridHtml(); if (p) p.innerHTML = paySegHtml(); toast('اقترحت التصنيف: ' + cById(prev.cat).name);
+  },
   logW: (d, el) => { ui.logWallet = el.value; render(); },
   logC: (d, el) => { ui.logCat = el.value; render(); },
   recon: () => {
@@ -310,19 +383,25 @@ const actions = {
   pickPay: (d) => { keepFields(); ui.pay = d.p; ui.payManual = true; render(); restoreFields(); },
   logMonth: (d, el) => { ui.logMonth = el.value; render(); },
   logQ: (d, el) => { ui.logFilter = el.value.trim(); render(); const q = $('#logQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } },
-  salary: (d) => { const cur = S.salaries[d.k] || ''; const [y0, m0] = d.k.split('-').map(Number); const sd = Core.starts[d.k] || S.settings.monthStart; modal(`<h2>راتب شهر ${d.k}</h2><input id="m_sal" inputmode="decimal" value="${cur}"><label class="f">يوم نزول الراتب (يبدأ منه هذا الشهر)</label><input id="m_sd" type="number" inputmode="numeric" min="1" max="28" value="${sd}" style="text-align:center"><div class="mut" style="margin-bottom:8px">الشهر الحالي: ${Core.monthLabel(d.k, S.settings.monthStart)}</div><div class="row"><button class="b pri sp" data-act="saveSalary" data-k="${d.k}">حفظ</button><button class="b" onclick="closeModal()">إلغاء</button></div>`); },
-  saveSalary: async (d) => { S.salaries[d.k] = parseNum($('#m_sal').value); (S.salUpd = S.salUpd || {})[d.k] = Date.now(); const day = Math.max(1, Math.min(28, parseInt($('#m_sd').value) || S.settings.monthStart)); if (day === S.settings.monthStart) delete S.settings.starts[d.k]; else S.settings.starts[d.k] = day; ui.month = null; ui.logMonth = null; await touchSettings(); closeModal(); render(); },
+  salMonth: (d, el) => { ui.salMonth = el.value; const k = el.value; $('#sal_v').value = S.salaries[k] || ''; $('#sal_d').value = Core.starts[k] || S.settings.monthStart; $('#sal_info').textContent = Core.monthLabel(k, S.settings.monthStart); },
+  salSave: async () => {
+    const k = $('#sal_m').value; const v = parseNum($('#sal_v').value); const day = Math.max(1, Math.min(28, parseInt($('#sal_d').value) || S.settings.monthStart));
+    S.salaries[k] = v; (S.salUpd = S.salUpd || {})[k] = Date.now();
+    if (day === S.settings.monthStart) delete S.settings.starts[k]; else S.settings.starts[k] = day;
+    ui.month = null; ui.logMonth = null; await touchSettings(); $('#sal_info').textContent = Core.monthLabel(k, S.settings.monthStart); toast('تم الحفظ ✓');
+  },
   saveNew: async () => {
     const t = ui.addType; const amt = parseNum($('#f_amt').value); if (!amt) return toast('اكتب المبلغ', true);
     if (!ui.wallet) return toast('اختر المحفظة', true);
-    const ts = inputToTs($('#f_ts').value); const note = $('#f_note').value.trim(); const memo = ($('#f_memo') ? $('#f_memo').value : '').trim();
+    const ts = inputToTs($('#f_ts').value); const note = $('#f_note').value.trim(); const memo = ($('#f_memo') ? $('#f_memo').value : '').trim(); const shop = ($('#f_shop') ? $('#f_shop').value : '').trim();
     let rec;
-    if (t === 'exp') { if (!ui.cat) return toast('اختر التصنيف', true); const q = parseNum($('#f_qty').value) || 1; rec = { id: Core.uid(), ts, type: 'exp', memo, pay: ui.pay || (cById(ui.cat) || {}).kind || 'salary', wallet: ui.wallet, cat: ui.cat, unit: amt, qty: q, amount: Core.round2(amt * q), note }; }
+    if (t === 'exp') { if (!ui.cat) return toast('اختر التصنيف', true); const q = parseNum($('#f_qty').value) || 1; rec = { id: Core.uid(), ts, type: 'exp', memo, shop, pay: ui.pay || (cById(ui.cat) || {}).kind || 'salary', wallet: ui.wallet, cat: ui.cat, unit: amt, qty: q, amount: Core.round2(amt * q), note }; }
     else if (t === 'transfer') { if (!ui.toWallet || ui.toWallet === ui.wallet) return toast('اختر محفظتين مختلفتين', true); rec = { id: Core.uid(), ts, type: 'transfer', memo, wallet: ui.wallet, to: ui.toWallet, amount: amt, fee: parseNum($('#f_fee').value), qty: 1, cat: null, note }; }
     else if (t === 'income' && /راتب/.test(note) && !S.settings.starts[Core.parts(ts).y + '-' + String(Core.parts(ts).m).padStart(2, '0')] && Core.parts(ts).d >= 20 && Core.parts(ts).d <= 28 && Core.parts(ts).d !== S.settings.monthStart) { const p = Core.parts(ts); S.settings.starts[`${p.y}-${String(p.m).padStart(2, '0')}`] = p.d; await touchSettings(); Core.starts = S.settings.starts; toast(`تم ضبط بداية الشهر على ${p.d} من نزول الراتب`); rec = { id: Core.uid(), ts, type: 'income', memo, wallet: ui.wallet, amount: amt, qty: 1, cat: null, note }; }
     else rec = { id: Core.uid(), ts, type: 'income', memo, wallet: ui.wallet, amount: amt, qty: 1, cat: null, note };
     if (ui.smsHash && (S.settings.smsSeen || []).includes(ui.smsHash) && !confirm('هذي الرسالة سبق تسجيلها. تبي تسجلها مرة ثانية؟')) return;
     await putTx(rec); ui.lastHash = ui.smsHash || null;
+    if (rec.type === 'exp' && rec.shop && rec.note) { const old = S.tx.filter((x) => !x.del && x.type === 'exp' && x.note === rec.note && !x.shop && x.id !== rec.id); if (old.length) { const now = Date.now(); old.forEach((x) => { x.shop = rec.shop; x.upd = now; }); await DB.putMany(old); } }
     if (ui.smsHash) { S.settings.smsSeen = ((S.settings.smsSeen || []).concat(ui.smsHash)).slice(-300); await touchSettings(); }
     ui.prefill = null; ui.sms = null; ui.smsHash = null;
     const k = Core.monthKey(ts, S.settings.monthStart); const m = Core.monthSummary(S, k);
@@ -337,32 +416,30 @@ const actions = {
     modal(`<h2>تعديل عملية</h2>${t.legacy ? '' : `<label class="f">المحفظة</label><select id="e_w">${wOpts(t.wallet)}</select>`}
     ${t.type === 'transfer' ? `<label class="f">إلى</label><select id="e_to">${wOpts(t.to)}</select><label class="f">الرسوم</label><input id="e_fee" value="${t.fee || 0}" inputmode="decimal">` : ''}
     ${t.type === 'exp' ? `<label class="f">التصنيف</label><select id="e_c">${cats(true).map((c) => `<option value="${c.id}" ${c.id === t.cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><label class="f">الخصم من</label><select id="e_p"><option value="salary" ${(t.pay || (cById(t.cat) || {}).kind) !== 'saving' ? 'selected' : ''}>الراتب</option><option value="saving" ${(t.pay || (cById(t.cat) || {}).kind) === 'saving' ? 'selected' : ''}>التوفير</option></select><label class="f">الكمية</label><input id="e_q" value="${t.qty || 1}" inputmode="decimal"><label class="f">السعر</label><input id="e_u" value="${t.unit != null && !isNaN(t.unit) ? t.unit : Core.round2(t.amount / (t.qty || 1))}" inputmode="decimal">` : `<label class="f">المبلغ</label><input id="e_a" value="${t.amount}" inputmode="decimal">`}
-    <label class="f">${t.type === 'exp' ? 'المحل' : 'الوصف'}</label><input id="e_n" value="${esc(t.note || '')}"><label class="f">ملاحظات</label><input id="e_m" value="${esc(t.memo || '')}"><label class="f">الوقت</label><input id="e_ts" type="datetime-local" value="${tsToInput(t.ts)}">
+    ${t.type === 'exp' ? `<label class="f">اسم المحل</label><input id="e_s" value="${esc(t.shop || '')}">` : ''}<label class="f">${t.type === 'exp' ? 'الاسم المختصر' : 'الوصف'}</label><input id="e_n" value="${esc(t.note || '')}"><label class="f">ملاحظات</label><input id="e_m" value="${esc(t.memo || '')}"><label class="f">الوقت</label><input id="e_ts" type="datetime-local" value="${tsToInput(t.ts)}">
     <div class="row"><button class="b pri sp" data-act="saveEdit" data-id="${t.id}">حفظ</button><button class="b dng" data-act="delTx" data-id="${t.id}">حذف</button><button class="b" onclick="closeModal()">إلغاء</button></div>`);
   },
   saveEdit: async (d) => {
     const t = Object.assign({}, S.tx.find((x) => x.id === d.id)); const g = (i) => $('#' + i);
     if (g('e_w')) t.wallet = g('e_w').value; if (g('e_to')) { t.to = g('e_to').value; t.fee = parseNum(g('e_fee').value); }
     if (t.type === 'exp') { t.cat = g('e_c').value; t.pay = g('e_p').value; t.qty = parseNum(g('e_q').value) || 1; t.unit = parseNum(g('e_u').value); t.amount = Core.round2(t.unit * t.qty); } else t.amount = parseNum(g('e_a').value);
-    t.note = g('e_n').value.trim(); t.memo = g('e_m').value.trim(); t.ts = inputToTs(g('e_ts').value);
+    if (g('e_s')) t.shop = g('e_s').value.trim(); t.note = g('e_n').value.trim(); t.memo = g('e_m').value.trim(); t.ts = inputToTs(g('e_ts').value);
     await putTx(t); closeModal(); render(); toast('تم التعديل ✓');
   },
   delTx: async (d) => { if (!confirm('حذف العملية؟')) return; const t = Object.assign({}, S.tx.find((x) => x.id === d.id), { del: true }); await putTx(t); closeModal(); render(); toast('تم الحذف'); },
   setMs: async (d, el) => { const v = Math.max(1, Math.min(28, parseInt(el.value) || 1)); S.settings.monthStart = v; ui.month = null; ui.logMonth = null; await touchSettings(); toast('تم الحفظ'); },
-  cycleTheme: async () => { const o = ['auto', 'light', 'dark']; S.settings.theme = o[(o.indexOf(S.settings.theme) + 1) % 3]; applyTheme(); await touchSettings(); render(); toast({ auto: 'المظهر: تلقائي', light: 'المظهر: فاتح', dark: 'المظهر: غامق' }[S.settings.theme]); },
-  salMonth: (d, el) => { ui.salMonth = el.value; },
-  salaryBtn: () => actions.salary({ k: $('#sal_m').value }),
+  cycleTheme: async () => { const o = ['auto', 'light', 'dark']; S.settings.theme = o[(o.indexOf(S.settings.theme) + 1) % 3]; applyTheme(); await touchSettings(); toast({ auto: 'المظهر: تلقائي', light: 'المظهر: فاتح', dark: 'المظهر: غامق' }[S.settings.theme]); },
   setHide: async (d, el) => { S.settings.hideBefore = el.value ? inputToTs(el.value + 'T00:00') : 0; await touchSettings(); },
   editWallet: (d) => {
     const w = d.id ? wById(d.id) : { id: '', name: '', opening: 0, hidden: false, logo: null };
-    ui.tmpLogo = w.logo || null;
+    ui.tmpLogo = w.logo || null; ui.tmpColor = w.color || '#1f5fa8';
     modal(`<h2>${d.id ? 'تعديل محفظة' : 'محفظة جديدة'}</h2>
     <div class="row" style="flex-wrap:nowrap;align-items:flex-end;gap:6px">
       <div style="flex:none;text-align:center"><label class="f">الشعار</label><div style="position:relative;margin:4px 0 8px"><label style="cursor:pointer;display:block"><span id="w_prev">${walletIcon({ name: w.name || '؟', logo: ui.tmpLogo, color: w.color })}</span><input type="file" accept="image/*" data-chg="logoFile"></label><button class="b sm" id="w_x" data-act="clearLogo" aria-label="إزالة الصورة" style="position:absolute;top:-8px;inset-inline-start:-8px;padding:0 6px;line-height:20px;border-radius:50%;${ui.tmpLogo ? '' : 'display:none'}">✕</button></div></div>
       <div style="flex:2;min-width:0"><label class="f">الاسم</label><input id="w_n" value="${esc(w.name)}"></div>
       <div style="flex:1.5;min-width:0"><label class="f">الرصيد الحالي</label><input id="w_o" value="${d.id ? Core.balances(S)[w.id] : 0}" inputmode="decimal"></div>
-      <div style="flex:none;width:48px"><label class="f">اللون</label><input type="color" id="w_c" value="${w.color || '#1f5fa8'}" style="padding:2px;height:48px"></div>
-    </div>
+      <div style="flex:none"><label class="f">اللون</label>${colBtn()}</div>
+    </div><div id="pal" class="pal" hidden>${palHtml(false)}</div>
     <label class="f">نوع رسائل البنك (لقراءة الرسائل تلقائياً)</label><select id="w_s"><option value="">حسب الاسم</option>${Object.entries(Core.BANKS).map(([k, v]) => `<option value="${k}" ${w.sms === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
     <label class="f"><input type="checkbox" id="w_h" ${w.hidden ? 'checked' : ''}> إخفاء المحفظة</label>
     <div class="row"><button class="b pri sp" data-act="saveWallet" data-id="${d.id}">حفظ</button>${d.id ? `<button class="b dng" data-act="delWallet" data-id="${d.id}">حذف</button>` : ''}<button class="b" onclick="closeModal()">إلغاء</button></div>`);
@@ -374,7 +451,7 @@ const actions = {
     let w = d.id ? wById(d.id) : null; const wantBal = parseNum($('#w_o').value);
     if (!w) { w = { id: 'w' + Date.now().toString(36), name, color: '#1f5fa8', logo: null, hidden: false, order: S.wallets.length, opening: 0 }; S.wallets.push(w); }
     const cur = Core.balances(S)[w.id] || 0; w.opening = Core.round2((w.opening || 0) + (wantBal - cur));
-    w.name = name; w.logo = ui.tmpLogo; w.color = $('#w_c').value; w.hidden = $('#w_h').checked; w.sms = $('#w_s').value || null; touchList(w);
+    w.name = name; w.logo = ui.tmpLogo; w.color = ui.tmpColor || '#1f5fa8'; w.hidden = $('#w_h').checked; w.sms = $('#w_s').value || null; touchList(w);
     if (!S.anchorTs) S.anchorTs = 1; await touchSettings(); closeModal(); render();
   },
   delWallet: async (d) => { const w = wById(d.id); if (!w || !confirm(`حذف المحفظة «${w.name}»؟\nستختفي من القوائم وتبقى عملياتها السابقة محفوظة، وتقدر تعيدها من التعديل.`)) return; w.hidden = true; touchList(w); await touchSettings(); closeModal(); render(); toast('تم حذف (إخفاء) المحفظة'); },
@@ -384,13 +461,18 @@ const actions = {
   editCat: (d) => {
     const c = d.id ? cById(d.id) : { name: '', kind: 'salary', hidden: false, logo: null };
     ui.tmpLogo = c.logo || null; ui.tmpColor = c.color || null;
-    modal(`<h2>${d.id ? 'تعديل تصنيف' : 'تصنيف جديد'}</h2><label class="f">الاسم</label><input id="c_n" value="${esc(c.name)}"><label class="f">يُحسب على</label><select id="c_k"><option value="salary" ${c.kind === 'salary' ? 'selected' : ''}>راتب نفس الشهر</option><option value="saving" ${c.kind === 'saving' ? 'selected' : ''}>التوفير</option></select>
-    <label class="f">اللون (يظهر في الرئيسية والإضافة والسجل)</label><div class="row"><input type="color" id="c_col" value="${c.color || '#3b82d6'}" data-chg="catColor" style="width:64px;height:44px;padding:2px"><span id="c_colTxt" class="mut">${c.color ? c.color : 'بدون لون'}</span><button class="b sm" data-act="noColor">بدون لون</button></div>
-    <label class="f">الشعار (اختياري — يتصغر تلقائياً)</label><div class="row"><div id="w_prev">${walletIcon({ name: c.name || '؟', logo: ui.tmpLogo, color: c.color || '#6b736e' })}</div><label class="b">اختر صورة<input type="file" accept="image/*" data-chg="logoFile"></label><button class="b sm" data-act="clearLogo">إزالة</button></div>
-    <label class="f"><input type="checkbox" id="c_h" ${c.hidden ? 'checked' : ''}> إخفاء (حذف من القائمة مع بقاء العمليات)</label><div class="row"><button class="b pri sp" data-act="saveCat" data-id="${d.id}">حفظ</button>${d.id ? `<button class="b dng" data-act="delCat" data-id="${d.id}">حذف</button>` : ''}<button class="b" onclick="closeModal()">إلغاء</button></div>`);
+    modal(`<h2>${d.id ? 'تعديل تصنيف' : 'تصنيف جديد'}</h2>
+    <div class="row nw" style="gap:6px">
+      <div style="flex:none;text-align:center"><label class="f">الصورة</label><div style="position:relative;margin:3px 0 6px"><label style="cursor:pointer;display:block"><span id="w_prev">${walletIcon({ name: c.name || '؟', logo: ui.tmpLogo, color: c.color || '#6b736e' })}</span><input type="file" accept="image/*" data-chg="logoFile"></label><button class="b sm" id="w_x" data-act="clearLogo" aria-label="إزالة الصورة" style="position:absolute;top:-8px;inset-inline-start:-8px;padding:0 6px;height:20px;border-radius:50%;${ui.tmpLogo ? '' : 'display:none'}">✕</button></div></div>
+      <div style="flex:1.4;min-width:0"><label class="f">الاسم</label><input id="c_n" value="${esc(c.name)}"></div>
+      <div style="flex:1;min-width:0"><label class="f">يحسب على</label><select id="c_k"><option value="salary" ${c.kind === 'salary' ? 'selected' : ''}>الراتب</option><option value="saving" ${c.kind === 'saving' ? 'selected' : ''}>التوفير</option></select></div>
+      <div style="flex:none"><label class="f">اللون</label>${colBtn()}</div>
+    </div><div id="pal" class="pal" hidden>${palHtml(true)}</div>
+    <label class="f"><input type="checkbox" id="c_h" ${c.hidden ? 'checked' : ''}> إخفاء (حذف من القائمة مع بقاء العمليات)</label><div class="row" style="margin-top:6px"><button class="b pri sp" data-act="saveCat" data-id="${d.id}">حفظ</button>${d.id ? `<button class="b dng" data-act="delCat" data-id="${d.id}">حذف</button>` : ''}<button class="b" onclick="closeModal()">إلغاء</button></div>`);
   },
-  catColor: (d, el) => { ui.tmpColor = el.value; $('#c_colTxt').textContent = el.value; },
-  noColor: () => { ui.tmpColor = null; $('#c_colTxt').textContent = 'بدون لون'; },
+  palToggle: () => { const p = $('#pal'); if (p) p.hidden = !p.hidden; },
+  palPick: (d) => { ui.tmpColor = d.c || null; const b = $('#colbtn'); if (b) b.innerHTML = `<span class="sw" style="background:${ui.tmpColor || ''}"></span>`; const p = $('#pal'); if (p) p.hidden = true; },
+  palCustom: (d, el) => actions.palPick({ c: el.value }),
   saveCat: async (d) => {
     const name = $('#c_n').value.trim(); if (!name) return toast('اكتب الاسم', true);
     const other = S.categories.find((x) => !x.del && x.id !== d.id && catKey(x.name) === catKey(name));
@@ -438,8 +520,10 @@ const actions = {
   dbLogout: async () => { Object.assign(S.settings.dropbox, { token: null, refresh: null, exp: 0 }); await saveMeta(); render(); },
   syncNow: () => syncNow(true),
 };
+const colBtn = () => `<button class="b" id="colbtn" data-act="palToggle" style="width:46px;padding:0;margin:3px 0 6px" aria-label="اللون"><span class="sw" style="background:${ui.tmpColor || ''}"></span></button>`;
+const palHtml = (none) => `${PAL.map((c) => `<button style="background:${c}" data-act="palPick" data-c="${c}" aria-label="${c}"></button>`).join('')}<label class="b" style="padding:0 10px">مخصص<input type="color" data-chg="palCustom"></label>${none ? '<button class="b" data-act="palPick" data-c="">بدون لون</button>' : ''}`;
 let kept = {};
-function keepFields() { kept = {}; ['f_amt', 'f_qty', 'f_fee', 'f_note', 'f_memo', 'f_ts'].forEach((i) => { const e = $('#' + i); if (e) kept[i] = e.value; }); }
+function keepFields() { kept = {}; ['f_amt', 'f_qty', 'f_fee', 'f_note', 'f_shop', 'f_memo', 'f_ts'].forEach((i) => { const e = $('#' + i); if (e) kept[i] = e.value; }); }
 function restoreFields() { Object.entries(kept).forEach(([i, v]) => { const e = $('#' + i); if (e) e.value = v; }); }
 
 /* ---------------- Dropbox ---------------- */
